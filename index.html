@@ -265,10 +265,10 @@
     <div class="tbox"><div><b id="td">00</b><i>days</i></div><div><b id="th">00</b><i>hrs</i></div><div><b id="tm">00</b><i>min</i></div><div><b id="ts">00</b><i>sec</i></div></div>
   </div>
   <p class="auto" id="auto" style="margin-top:14px"></p>
-  <button class="btn red" id="claim" style="margin-top:8px">
+  <a class="btn red" id="claim" href="https://pos.insurancedekho.com/" role="button" style="margin-top:8px;text-decoration:none;-webkit-tap-highlight-color:transparent">
     <i class="prog"></i><span id="claimLbl">Start selling now</span>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-  </button>
+  </a>
   <p class="fallback" id="fallback">Didn't open? <span id="storeWrap" style="display:none">Get IDEdge on <a id="storeA" href="#" target="_top">Play Store</a> or </span><a id="fallbackA" href="#" target="_top">open the POS sell page</a></p>
   <p class="foot" id="foot"></p>
 </section>
@@ -531,6 +531,7 @@
   }
   function appLabel() { return (device === 'android' || device === 'ios') && platform !== 'app' ? 'Open IDEdge app' : 'Start selling now'; }
   function startCountdown() {
+    if (isPhone()) { waitForTap(); return; }   // phones: the reward stays on screen until the partner taps
     var left = Math.max(4, Number(cfg.revealSec) || 4), btn = $('claim');
     btn.classList.remove('nudge', 'counting'); void btn.offsetWidth; btn.classList.add('counting');
     btn.disabled = false; $('claimLbl').textContent = appLabel();
@@ -577,6 +578,9 @@
     var link = String(cfg.appUrl || '');
     if (device === 'android') {
       var pkg = cfg.androidPackage || 'com.insurancedekho.pos', fb = ';S.browser_fallback_url=' + encodeURIComponent(noAppUrl()) + ';end';
+      // Tested 7 Dec on a phone with IDEdge: the plain https app link opens the app on a tap
+      // (no app → the link itself goes to the Play Store). The intent:// form went to the Play Store.
+      if (/^https:\/\//i.test(link)) return { target: 'android_app', url: link };
       var m = link.match(/^(https?):\/\/(.+)$/i);
       if (m) return { target: 'android_app', url: 'intent://' + m[2] + '#Intent;scheme=' + m[1] + ';package=' + pkg + fb, backup: noAppUrl() };
       if (/^intent:/i.test(link)) return { target: 'android_app', url: link, backup: noAppUrl() };
@@ -591,38 +595,58 @@
   window.addEventListener('pagehide', function () { leaving = true; });
   document.addEventListener('visibilitychange', function () { if (document.hidden) leaving = true; });
 
+  /* Phones: the app opens ONLY from a real tap on a real link (Android App Link / iPhone Universal Link).
+     Any script-started jump (timer, redirect) makes the phone open the link in the browser, which then
+     sends even app users to the Play Store / App Store. So on phones the button is a plain <a href> to the
+     app link and nothing ever navigates by itself. No app installed → the same link goes to the store. */
+  function isPhone() { return (device === 'android' || device === 'ios') && platform !== 'app'; }
+  function armClaim() {
+    var a = $('claim');
+    a.href = isPhone() ? tapRoute().url : sellUrl();
+    $('fallbackA').href = sellUrl();
+    if (device === 'android' || device === 'ios') {
+      $('storeA').href = storeUrl(); $('storeA').textContent = device === 'ios' ? 'App Store' : 'Play Store';
+      $('storeWrap').style.display = 'inline';
+    }
+  }
+  function waitForTap() {
+    var btn = $('claim');
+    armClaim();
+    btn.classList.remove('counting', 'nudge'); void btn.offsetWidth; btn.classList.add('nudge');
+    $('claimLbl').textContent = appLabel();
+    $('auto').innerHTML = '👇 <b>Tap the button</b> to open the IDEdge app';
+  }
   function go(auto) {
     clearInterval(cdId);
     var btn = $('claim');
     btn.classList.remove('counting', 'nudge');
-    var phone = (device === 'android' || device === 'ios') && platform !== 'app';
-    if (auto && phone && device === 'android') {
-      // Android Chrome sends an untapped app-open to the Play Store even when IDEdge is installed,
-      // so after the reveal we wait for one tap (a tap opens the app; no app → Play Store).
-      btn.disabled = false; $('claimLbl').textContent = appLabel();
-      void btn.offsetWidth; btn.classList.add('nudge');
-      $('auto').innerHTML = '👇 <b>Tap the button</b> to open the IDEdge app';
-      return;
-    }
-    var r = (auto && !phone) ? { target: 'web', url: sellUrl() } : tapRoute();
-    $('fallbackA').href = sellUrl();
-    if (device === 'android' || device === 'ios') { $('storeA').href = storeUrl(); $('storeA').textContent = device === 'ios' ? 'App Store' : 'Play Store'; $('storeWrap').style.display = 'inline'; }
-    track('claim', r.target + (auto ? '_auto' : '_tap'));
-    btn.disabled = true; $('claimLbl').textContent = 'Opening…';
-    $('auto').innerHTML = (auto && !phone) ? 'Taking you to the <b>' + esc(pageName()) + '</b>…' : 'Opening IDEdge app…';
+    armClaim();
+    if (isPhone()) { waitForTap(); return; }       // phones: never jump by themselves
+    track('claim', 'web' + (auto ? '_auto' : '_tap'));
+    $('claimLbl').textContent = 'Opening…';
+    $('auto').innerHTML = 'Taking you to the <b>' + esc(pageName()) + '</b>…';
+    location.href = sellUrl();
     setTimeout(function () {
-      location.href = r.url;
-      if (r.backup && r.wait) setTimeout(function () { if (!leaving && !document.hidden) location.href = r.backup; }, r.wait);
-      setTimeout(function () {
-        if (leaving || document.hidden) return;
-        btn.disabled = false; $('claimLbl').textContent = appLabel();
-        btn.classList.remove('nudge'); void btn.offsetWidth; btn.classList.add('nudge');
-        $('auto').innerHTML = phone ? '👇 <b>Tap the button</b> to open the IDEdge app' : '';
-        $('fallback').style.display = 'block';
-      }, phone ? 1500 : 3000);
-    }, 120);
+      if (leaving || document.hidden) return;
+      $('claimLbl').textContent = appLabel(); $('auto').textContent = ''; $('fallback').style.display = 'block';
+    }, 3000);
   }
-  $('claim').onclick = function () { go(false); };
+  $('claim').onclick = function (e) {
+    clearInterval(cdId);
+    armClaim();
+    if (!isPhone()) { e.preventDefault(); go(false); return; }
+    // Phone: let the browser follow the real link (that is what opens the app). Only log it.
+    track('claim', (device === 'ios' ? 'ios' : 'android') + '_app_tap');
+    var btn = $('claim');
+    btn.classList.remove('counting', 'nudge');
+    $('claimLbl').textContent = 'Opening IDEdge…';
+    setTimeout(function () {
+      if (leaving || document.hidden) return;
+      $('claimLbl').textContent = appLabel();
+      $('auto').innerHTML = '';
+      $('fallback').style.display = 'block';
+    }, 2500);
+  };
 
   /* ── confetti ── */
   function confetti() {
