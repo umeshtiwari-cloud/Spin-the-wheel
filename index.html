@@ -535,7 +535,10 @@
     btn.classList.remove('nudge', 'counting'); void btn.offsetWidth; btn.classList.add('counting');
     btn.disabled = false; $('claimLbl').textContent = appLabel();
     var phone = (device === 'android' || device === 'ios') && platform !== 'app';
-    var paint = function () { $('auto').innerHTML = 'Opening the <b>' + (phone ? 'IDEdge app' : esc(pageName())) + '</b> in ' + left + 's…'; };
+    var paint = function () {
+      $('auto').innerHTML = (phone && device === 'android') ? '👇 <b>Tap the button</b> to open the IDEdge app'
+        : 'Opening the <b>' + (phone ? 'IDEdge app' : esc(pageName())) + '</b> in ' + left + 's…';
+    };
     paint(); clearInterval(cdId);
     cdId = setInterval(function () { left--; if (left > 0) { paint(); return; } clearInterval(cdId); go(true); }, 1000);
   }
@@ -593,6 +596,14 @@
     var btn = $('claim');
     btn.classList.remove('counting', 'nudge');
     var phone = (device === 'android' || device === 'ios') && platform !== 'app';
+    if (auto && phone && device === 'android') {
+      // Android Chrome sends an untapped app-open to the Play Store even when IDEdge is installed,
+      // so after the reveal we wait for one tap (a tap opens the app; no app → Play Store).
+      btn.disabled = false; $('claimLbl').textContent = appLabel();
+      void btn.offsetWidth; btn.classList.add('nudge');
+      $('auto').innerHTML = '👇 <b>Tap the button</b> to open the IDEdge app';
+      return;
+    }
     var r = (auto && !phone) ? { target: 'web', url: sellUrl() } : tapRoute();
     $('fallbackA').href = sellUrl();
     if (device === 'android' || device === 'ios') { $('storeA').href = storeUrl(); $('storeA').textContent = device === 'ios' ? 'App Store' : 'Play Store'; $('storeWrap').style.display = 'inline'; }
@@ -687,6 +698,31 @@
   }
   $('spinBtn').disabled = false;
   boot();
+})();
+</script>
+<script>
+/* Hidden app-link test: open the page with ?linktest=1 on a phone that has IDEdge and tap each option. */
+(function () {
+  if (!/[?&]linktest=1/.test(location.search)) return;
+  var P = 'com.insurancedekho.pos', FB = encodeURIComponent('https://pos.insurancedekho.com/?linktest_fallback=1');
+  var L = [
+    ['1 · chottu link (current)', 'intent://insdekho.chottu.link/homeAppWebRedirection#Intent;scheme=https;package=' + P + ';end'],
+    ['2 · chottu link, plain', 'https://insdekho.chottu.link/homeAppWebRedirection'],
+    ['3 · chottu root', 'intent://insdekho.chottu.link/#Intent;scheme=https;package=' + P + ';end'],
+    ['4 · old Firebase link', 'intent://insurancedekho.page.link/#Intent;scheme=https;package=' + P + ';end'],
+    ['5 · Play Store launch', 'intent://launch?id=' + P + '#Intent;scheme=market;package=com.android.vending;end'],
+    ['6 · market launch', 'market://launch?id=' + P],
+    ['7 · app launcher', 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + P + ';end'],
+    ['8 · scheme idedge://', 'intent://open#Intent;scheme=idedge;package=' + P + ';end'],
+    ['9 · scheme insurancedekho://', 'intent://open#Intent;scheme=insurancedekho;package=' + P + ';end'],
+    ['10 · scheme insdekho://', 'intent://open#Intent;scheme=insdekho;package=' + P + ';end'],
+    ['11 · scheme pos://', 'intent://open#Intent;scheme=pos;package=' + P + ';end'],
+    ['12 · POS site', 'intent://pos.insurancedekho.com/#Intent;scheme=https;package=' + P + ';S.browser_fallback_url=' + FB + ';end']
+  ];
+  document.body.innerHTML = '<div style="font:16px system-ui;padding:18px;background:#fff;color:#13122B;min-height:100vh">' +
+    '<h3 style="margin:0 0 6px">IDEdge app-link test</h3><p style="margin:0 0 14px;color:#555">Tap each one. Come back to this tab after each. Note which numbers OPEN THE APP.</p>' +
+    L.map(function (x) { return '<a href="' + x[1].replace(/"/g, '&quot;') + '" style="display:block;margin:0 0 10px;padding:14px;border-radius:12px;background:#FF2D3C;color:#fff;text-decoration:none;font-weight:600">' + x[0] + '</a>'; }).join('') +
+    '</div>';
 })();
 </script>
 </body>
