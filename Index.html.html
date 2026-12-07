@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#13122B">
+<title>Your December reward</title>
+<meta property="og:title" content="🎁 Your December reward is waiting">
+<meta property="og:description" content="Spin to unlock your exclusive partner reward.">
+<style>
+  html,body{margin:0;height:100%;background:#13122B}
+  iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+  .ld{position:fixed;inset:0;display:grid;place-items:center;color:#fff;font:600 14px system-ui,sans-serif;text-align:center}
+  .ld i{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,45,60,.25);border-top-color:#FF2D3C;animation:r .8s linear infinite;margin:0 auto 12px;display:block}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="ld" id="ld"><div><i></i>Loading your reward…</div></div>
+<script>
+  // ▼ STEP: paste your Apps Script web app URL (ends in /exec) between the quotes
+  var EXEC = 'https://script.google.com/macros/s/AKfycbzWstI4OSeESUULamU3OCH6Mt93q-w6CCRW9AOd4PZLJ0wIYv0pjU5W6nqe0066a3nTfA/exec';
+
+  var f = document.createElement('iframe');
+  f.src = EXEC + location.search;
+  f.allow = 'autoplay; vibrate';
+  f.onload = function () { var l = document.getElementById('ld'); if (l) l.remove(); };
+  document.body.appendChild(f);
+
+  // The wheel runs inside Google's frame, which cannot open another page on its own once the
+  // reward has been on screen for 4 seconds. This page is a normal page, so it can: the wheel
+  // asks, and this page opens the contest sell page.
+  var OK_ORIGIN = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$|^https:\/\/script\.google\.com$/;
+  window.addEventListener('message', function (e) {
+    if (!OK_ORIGIN.test(e.origin)) return;
+    var d = e.data || {};
+    if (d.type === 'cw-hello') { try { e.source.postMessage({ type: 'cw-here' }, '*'); } catch (x) {} return; }
+    if (d.type !== 'cw-open' || !/^https:\/\//i.test(d.url || '')) return;
+    try { e.source.postMessage({ type: 'cw-ack' }, '*'); } catch (x) {}
+    location.href = d.url;
+  });
+</script>
+</body>
+</html>
