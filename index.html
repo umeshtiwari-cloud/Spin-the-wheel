@@ -1,13 +1,17 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#13122B">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<title>Your December reward</title>
+<meta property="og:title" content="🎁 Your December reward is waiting">
+<meta property="og:description" content="Spin to unlock your exclusive partner reward.">
 <style>
   :root{
     --bg:#13122B; --red:#FF2D3C; --red-hi:#FF5A66; --red-dk:#C8101E;
@@ -276,64 +280,80 @@
 <script>
 (function () {
   'use strict';
-  var B = <?!= bootJson ?>;
-  var cfg = B.cfg, C = B.contest;
+  // ▼ Your Apps Script web app URL (ends in /exec). Only change this if you make a NEW deployment.
+  var API = 'https://script.google.com/macros/s/AKfycbzWstI4OSeESUULamU3OCH6Mt93q-w6CCRW9AOd4PZLJ0wIYv0pjU5W6nqe0066a3nTfA/exec';
+
   var $ = function (id) { return document.getElementById(id); };
+  var q = new URLSearchParams(location.search);
   var UA = navigator.userAgent || '';
   var device = /android/i.test(UA) ? 'android'
     : (/iphone|ipad|ipod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1)) ? 'ios'
     : /mobi/i.test(UA) ? 'other' : 'desktop';
-  var platform = (B.src === 'app' || /; wv\)|IDEdge/i.test(UA)) ? 'app' : 'web';
+  var platform = (q.get('src') === 'app' || /; wv\)|IDEdge/i.test(UA)) ? 'app' : 'web';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var LIVE = !!(window.google && google.script && google.script.run);
-  var REVEAL = Math.max(4, Number(cfg.revealSec) || 4);
-  var LS = 'cw|' + cfg.campaignId + '|' + B.token;
+
+  // Wheel shown instantly, before the server answers (same labels/colours as the Contests tab)
+  var DEFAULT_WHEEL = [
+    { key: 'overall', big: '₹150', small: 'per policy', color: '#FF2D3C', text: '#FFFFFF' },
+    { key: 'car', big: '₹150', small: 'per Car', color: '#FFFFFF', text: '#13122B' },
+    { key: 'cv', big: '₹200', small: 'per CV', color: '#2B2966', text: '#FFFFFF' },
+    { key: 'ona', big: '₹300', small: '1st policy', color: '#FFD5D9', text: '#13122B' },
+    { key: 'churn', big: '₹1,000', small: 'bonus', color: '#5B57C9', text: '#FFFFFF' }
+  ];
+  var B = { token: (q.get('d') || '').trim().slice(0, 120), ch: (q.get('ch') || '').replace(/[^\w\-]/g, '').slice(0, 20),
+    state: 'loading', contest: null, preview: false, spun: false,
+    cfg: { campaignId: 'x', wheel: DEFAULT_WHEEL, revealSec: 4, autoOpen: true, sound: true, primary: '#13122B', accent: '#FF2D3C',
+      webUrl: 'https://pos.insurancedekho.com/', appUrl: 'https://insdekho.chottu.link/homeAppWebRedirection',
+      androidPackage: 'com.insurancedekho.pos', ifNoApp: 'STORE', appTimeout: 1500, addUtm: true,
+      playStore: 'https://play.google.com/store/apps/details?id=com.insurancedekho.pos',
+      appStore: 'https://apps.apple.com/in/app/idedge-by-insurancedekho/id6464456217',
+      headline: 'Spin to unlock your reward', subheadline: 'An exclusive December reward is waiting for you. One tap to reveal it.',
+      footnote: 'Rewards are credited as per contest terms after policy verification.' } };
+  var cfg = B.cfg, C = null;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  if (B.preview) $('testBadge').style.display = 'block';
 
-  /* ── tracking (test links are never logged) ── */
-  function track(ev, detail) {
-    return new Promise(function (res) {
-      if (!B.token || B.preview) return res(null);
-      var ctx = { platform: platform, device: device, channel: B.ch || 'direct', detail: detail || '' };
-      if (!LIVE) { console.log('[preview] track', ev, ctx); return setTimeout(function () { res({ ok: true, spun: false }); }, 250); }
-      google.script.run.withSuccessHandler(res).withFailureHandler(function () { res(null); }).track(B.token, ev, ctx);
-    });
+  /* ── server calls ── */
+  function jsonp(params, cb) {
+    var name = 'cwcb' + Date.now() + Math.floor(Math.random() * 1e5), done = false, s = document.createElement('script');
+    var finish = function (d) { if (done) return; done = true; try { delete window[name]; } catch (e) { window[name] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); cb(d); };
+    window[name] = finish;
+    s.src = API + '?' + params + '&callback=' + name;
+    s.onerror = function () { finish(null); };
+    setTimeout(function () { finish(null); }, 15000);
+    document.head.appendChild(s);
   }
-
-  /* ── wrapper page handshake: the wrapper can open pages without a fresh tap ── */
-  var inWrapper = false, acked = false;
-  window.addEventListener('message', function (e) {
-    var d = e.data || {};
-    if (d.type === 'cw-here') inWrapper = true;
-    if (d.type === 'cw-ack') acked = true;
-  });
-  try { if (window.top !== window) window.top.postMessage({ type: 'cw-hello' }, '*'); } catch (e) {}
+  // Tracking never slows the page: a beacon is sent and survives the jump to IDEdge / POS
+  function track(ev, detail) {
+    if (!B.token || B.preview || B.state === 'loading') return;
+    var body = new URLSearchParams({ api: 'track', d: B.token, ev: ev, ch: B.ch || 'direct', device: device, platform: platform, detail: detail || '' });
+    try { if (navigator.sendBeacon && navigator.sendBeacon(API, body)) return; } catch (e) {}
+    try { fetch(API, { method: 'POST', mode: 'no-cors', body: body, keepalive: true }); } catch (e) {}
+  }
 
   /* ── colours ── */
   function rgb(h) { h = String(h).replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&'); var n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
   function mix(a, b, t) { var x = rgb(a), y = rgb(b); return 'rgb(' + x.map(function (v, i) { return Math.round(v + (y[i] - v) * t); }).join(',') + ')'; }
   function isLight(h) { var c = rgb(h); return (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 > 160; }
-  var root = document.documentElement.style;
-  root.setProperty('--bg', cfg.primary || '#13122B');
-  root.setProperty('--red', cfg.accent || '#FF2D3C');
-  root.setProperty('--red-hi', mix(cfg.accent || '#FF2D3C', '#ffffff', 0.22));
-  root.setProperty('--red-dk', mix(cfg.accent || '#FF2D3C', '#000000', 0.22));
-  root.setProperty('--reveal', REVEAL + 's');
-  document.querySelector('meta[name=theme-color]').setAttribute('content', cfg.primary || '#13122B');
-
-  /* ── copy ── */
-  if (cfg.logoUrl && /^https:\/\//.test(cfg.logoUrl)) $('brand').outerHTML = '<span class="logo"><img src="' + esc(cfg.logoUrl) + '" alt=""></span>';
-  var words = String(cfg.headline || '').trim().split(/\s+/);
-  var last = words.pop();
-  $('headline').innerHTML = esc(words.join(' ')) + ' <span class="hl">' + esc(last) + '</span>';
-  $('sub').textContent = cfg.subheadline || '';
-  $('foot').textContent = cfg.footnote || '';
+  function theme() {
+    var r = document.documentElement.style, a = cfg.accent || '#FF2D3C';
+    r.setProperty('--bg', cfg.primary || '#13122B'); r.setProperty('--red', a);
+    r.setProperty('--red-hi', mix(a, '#ffffff', 0.22)); r.setProperty('--red-dk', mix(a, '#000000', 0.22));
+    r.setProperty('--reveal', Math.max(4, Number(cfg.revealSec) || 4) + 's');
+  }
+  function copy() {
+    var words = String(cfg.headline || '').trim().split(/\s+/), last = words.pop();
+    $('headline').innerHTML = esc(words.join(' ')) + ' <span class="hl">' + esc(last) + '</span>';
+    if (!returning) $('sub').textContent = cfg.subheadline || '';
+    $('foot').textContent = cfg.footnote || '';
+    if (cfg.logoUrl && /^https:\/\//.test(cfg.logoUrl) && $('brand')) $('brand').outerHTML = '<span class="logo"><img src="' + esc(cfg.logoUrl) + '" alt=""></span>';
+  }
+  theme(); copy();
 
   /* ── sound ── */
-  var ac = null, muted = !cfg.sound;
+  var ac = null, muted = false;
   var ICON_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
   var ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/></svg>';
   function paintMute() { $('mute').innerHTML = muted ? ICON_OFF : ICON_ON; }
@@ -351,12 +371,13 @@
   }
 
   /* ── wheel ── */
-  var W = (cfg.wheel && cfg.wheel.length) ? cfg.wheel : (C ? [C] : []);
-  var S = [], reps = Math.max(1, Math.ceil(8 / Math.max(1, W.length)));
-  for (var r = 0; r < reps; r++) for (var i = 0; i < W.length; i++) S.push(W[i]);
-  var seg = 360 / Math.max(1, S.length);
-  var cv = $('wheel'), rot = 0, spinning = false, idle = !reduce, revealed = false, spunThisVisit = false;
-
+  var S = [], seg = 45, cv = $('wheel'), rot = 0, spinning = false, idle = !reduce, revealed = false, spunThisVisit = false;
+  function buildSlices() {
+    var W = (cfg.wheel && cfg.wheel.length) ? cfg.wheel : DEFAULT_WHEEL;
+    S = []; var reps = Math.max(1, Math.ceil(8 / W.length));
+    for (var r = 0; r < reps; r++) for (var i = 0; i < W.length; i++) S.push(W[i]);
+    seg = 360 / S.length;
+  }
   (function bulbs() {
     var n = 24, html = '';
     for (var k = 0; k < n; k++) {
@@ -365,7 +386,6 @@
     }
     $('rim').insertAdjacentHTML('afterend', '<div style="position:absolute;inset:0;z-index:1;pointer-events:none">' + html + '</div>');
   })();
-
   function draw() {
     var size = cv.clientWidth; if (!size || !S.length) return;
     var dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -373,8 +393,7 @@
     var x = cv.getContext('2d'), R = size / 2, D = Math.PI / 180, FONT = '"Plus Jakarta Sans",system-ui,sans-serif';
     x.setTransform(dpr, 0, 0, dpr, 0, 0); x.translate(R, R);
     S.forEach(function (s, i) {
-      var light = isLight(s.color);
-      var g = x.createRadialGradient(0, 0, R * 0.12, 0, 0, R);
+      var light = isLight(s.color), g = x.createRadialGradient(0, 0, R * 0.12, 0, 0, R);
       g.addColorStop(0, mix(s.color, '#ffffff', light ? 0 : 0.25)); g.addColorStop(0.72, s.color); g.addColorStop(1, mix(s.color, '#000000', light ? 0.08 : 0.2));
       x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, (i * seg - 90) * D, ((i + 1) * seg - 90) * D); x.closePath();
       x.fillStyle = g; x.fill();
@@ -409,17 +428,12 @@
     var idx = []; S.forEach(function (s, i) { if (C && s.key === C.key) idx.push(i); });
     return idx.length ? idx[Math.floor(Math.random() * idx.length)] : 0;
   }
-  draw();
+  buildSlices(); draw();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
   var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(draw, 120); });
-
   var lastT = performance.now();
-  (function loop(t) {
-    if (idle && !spinning) setRot(rot + (t - lastT) * 0.008);
-    lastT = t; requestAnimationFrame(loop);
-  })(lastT);
+  (function loop(t) { if (idle && !spinning) setRot(rot + (t - lastT) * 0.008); lastT = t; requestAnimationFrame(loop); })(lastT);
 
-  /* ── spin ── */
   var pointer = $('pointer'), lastTick = 0;
   function tick() {
     var now = performance.now(); if (now - lastTick < 35) return; lastTick = now;
@@ -429,14 +443,16 @@
   }
   function easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
 
+  var wantSpin = false;
   function spin() {
-    if (spinning || B.state !== 'live' || !C) return;
+    if (spinning) return;
+    if (B.state === 'loading') { wantSpin = true; unlockAudio(); $('spinLbl').textContent = 'Loading your reward…'; $('spinBtn').disabled = true; return; }
+    if (B.state !== 'live' || !C) return;
     spinning = true; idle = false; spunThisVisit = true;
     unlockAudio(); closeSheet();
     document.body.classList.remove('won'); document.body.classList.add('spinning');
     $('hub').disabled = $('spinBtn').disabled = true; $('spinLbl').textContent = 'Spinning…';
-    track('spin'); lsSet(LS, '1');
-
+    track('spin'); lsSet(LSKEY(), '1');
     var k = targetIndex(), center = (k + 0.5) * seg, jitter = (Math.random() - 0.5) * seg * 0.55;
     var from = rot, wind = reduce ? 0 : 220, back = reduce ? 0 : 10, start = from - back;
     var to = start + 360 * (reduce ? 1 : 6) + ((((-center - start) % 360) + 360) % 360) + jitter;
@@ -451,7 +467,6 @@
     }
     requestAnimationFrame(frame);
   }
-
   function landed() {
     spinning = false; revealed = true;
     document.body.classList.remove('spinning'); document.body.classList.add('won', 'revealed');
@@ -460,18 +475,17 @@
     [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { blip(f, 0.32, 0.07, 'sine'); }, i * 110); });
     if (navigator.vibrate) try { navigator.vibrate([30, 50, 90]); } catch (e) {}
     confetti();
-    setTimeout(function () { openSheet(); }, 350);
+    setTimeout(openSheet, 350);
   }
 
   /* ── reward sheet ── */
   var timerId = null, cdId = null, sheetOpen = false, returning = false;
+  function LSKEY() { return 'cw|' + cfg.campaignId + '|' + B.token; }
   function fillSheet() {
     if (!C) return;
     var base = isLight(C.color) ? '#13122B' : C.color;
     $('tile').style.background = 'linear-gradient(135deg,' + base + ' 0%,' + mix(base, '#000000', 0.3) + ' 100%)';
-    $('cname').textContent = C.name || '';
-    $('unit').textContent = C.small || '';
-    $('ttl').textContent = C.title || '';
+    $('cname').textContent = C.name || ''; $('unit').textContent = C.small || ''; $('ttl').textContent = C.title || '';
     $('points').innerHTML = (C.points || []).map(function (p) {
       return '<li><span class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span><span>' + esc(p) + '</span></li>';
     }).join('');
@@ -513,19 +527,16 @@
     countUp(); runTimer();
     $('live').textContent = 'You unlocked ' + (C.title || C.big);
     if (cfg.autoOpen) startCountdown();
-    else { $('auto').textContent = ''; $('claimLbl').textContent = 'Start selling now'; }
+    else { $('auto').textContent = ''; $('claimLbl').textContent = appLabel(); }
   }
-  // The reward stays on screen for REVEAL seconds (min 4), then the sell page opens by itself
+  function appLabel() { return (device === 'android' || device === 'ios') && platform !== 'app' ? 'Open IDEdge app' : 'Start selling now'; }
   function startCountdown() {
-    var left = REVEAL, btn = $('claim');
-    btn.classList.remove('nudge'); btn.classList.remove('counting'); void btn.offsetWidth; btn.classList.add('counting');
-    $('claimLbl').textContent = 'Start selling now';
+    var left = Math.max(4, Number(cfg.revealSec) || 4), btn = $('claim');
+    btn.classList.remove('nudge', 'counting'); void btn.offsetWidth; btn.classList.add('counting');
+    btn.disabled = false; $('claimLbl').textContent = appLabel();
     var paint = function () { $('auto').innerHTML = 'Opening the <b>' + esc(pageName()) + '</b> in ' + left + 's…'; };
     paint(); clearInterval(cdId);
-    cdId = setInterval(function () {
-      left--; if (left > 0) { paint(); return; }
-      clearInterval(cdId); go(true);
-    }, 1000);
+    cdId = setInterval(function () { left--; if (left > 0) { paint(); return; } clearInterval(cdId); go(true); }, 1000);
   }
   function closeSheet() {
     sheetOpen = false; clearInterval(cdId);
@@ -534,93 +545,66 @@
   }
   $('close').onclick = closeSheet; $('scrim').onclick = closeSheet;
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
-
   function showReturning() {
     if (spunThisVisit || spinning || !C || returning) return;
     returning = true;
     $('sub').textContent = 'Welcome back! Your reward is still active. Spin to see it and start selling.';
-    $('spinLbl').textContent = 'Spin to see my reward';
+    if (B.state !== 'loading') $('spinLbl').textContent = 'Spin to see my reward';
   }
 
-  /* ── where to send the partner ── */
+  /* ── where to send the partner ──
+     After a TAP on a phone : IDEdge app through the app link (verified for Android + iPhone);
+                              no app → Play Store / App Store.
+     No tap (after 4 s)     : the contest's POS sell page (Car / GCV) in the browser.
+     Desktop                : the POS sell page. */
   function sellUrl() {
     var u = (C && C.url) || cfg.webUrl || 'https://pos.insurancedekho.com/';
     if (cfg.addUtm) {
-      var q = 'utm_source=spin_wheel&utm_medium=' + encodeURIComponent(B.ch || 'direct') +
+      u += (u.indexOf('?') > -1 ? '&' : '?') + 'utm_source=spin_wheel&utm_medium=' + encodeURIComponent(B.ch || 'direct') +
         '&utm_campaign=' + encodeURIComponent(cfg.campaignId) + '&utm_content=' + encodeURIComponent(C ? C.key : 'na');
-      u += (u.indexOf('?') > -1 ? '&' : '?') + q;
     }
     return u;
   }
-  function androidIntent(url, fallback) {
-    var fb = ';S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end', pkg = cfg.androidPackage;
-    var deep = cfg.appUrl || url;
-    if (/^intent:/i.test(deep)) return deep;
-    var m = deep.match(/^([a-z][\w+.-]*):\/\/(.*)$/i);
-    if (m) return 'intent://' + m[2] + '#Intent;scheme=' + m[1] + ';package=' + pkg + fb;
-    return 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + fb;
-  }
-  // After a tap: phones try the IDEdge app first (store or POS if it is not installed)
+  function storeUrl() { return device === 'ios' ? (cfg.appStore || sellUrl()) : (cfg.playStore || sellUrl()); }
+  function noAppUrl() { return cfg.ifNoApp === 'POS' ? sellUrl() : storeUrl(); }
   function tapRoute() {
-    var sell = sellUrl();
-    if (platform === 'app' || device === 'desktop' || device === 'other') return { target: 'web', url: sell };
-    if ((device === 'android' || device === 'ios') && /^https:\/\//i.test(cfg.appUrl || '')) {
-      return { target: device + '_app', url: cfg.appUrl, store: device === 'ios' ? cfg.appStore : cfg.playStore };
+    if (platform === 'app' || (device !== 'android' && device !== 'ios')) return { target: 'web', url: sellUrl() };
+    var link = String(cfg.appUrl || '');
+    if (device === 'android') {
+      var pkg = cfg.androidPackage || 'com.insurancedekho.pos', fb = ';S.browser_fallback_url=' + encodeURIComponent(noAppUrl()) + ';end';
+      var m = link.match(/^(https?):\/\/(.+)$/i);
+      if (m) return { target: 'android_app', url: 'intent://' + m[2] + '#Intent;scheme=' + m[1] + ';package=' + pkg + fb, backup: noAppUrl() };
+      if (/^intent:/i.test(link)) return { target: 'android_app', url: link, backup: noAppUrl() };
+      return { target: 'android_store', url: storeUrl() };
     }
-    if (device === 'android' && cfg.androidPackage) {
-      var store = cfg.ifNoApp === 'POS' ? sell : (cfg.playStore || sell);
-      return { target: 'android_app', url: androidIntent(sell, store), store: cfg.playStore };
-    }
-    if (device === 'ios') {
-      if (cfg.iosScheme) return { target: 'ios_app', url: cfg.iosScheme, fallback: cfg.ifNoApp === 'POS' ? sell : (cfg.appStore || sell), store: cfg.appStore };
-      return { target: 'web', url: sell, store: cfg.appStore };
-    }
-    return { target: 'web', url: sell };
-  }
-  function navTop(u) {
-    try { window.top.location.href = u; } catch (e) { try { window.open(u, '_top'); } catch (e2) { location.href = u; } }
+    // iPhone: the app link opens IDEdge when installed (Universal Link); the scheme too if the app team gave one
+    if (cfg.iosScheme) return { target: 'ios_app', url: cfg.iosScheme, backup: noAppUrl(), wait: cfg.appTimeout || 1500 };
+    if (/^https:\/\//i.test(link)) return { target: 'ios_app', url: link, backup: noAppUrl(), wait: 2500 };
+    return { target: 'ios_store', url: storeUrl() };
   }
   var leaving = false;
   window.addEventListener('pagehide', function () { leaving = true; });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) leaving = true; });
 
   function go(auto) {
     clearInterval(cdId);
     var btn = $('claim');
-    btn.classList.remove('counting');
-    // Automatic opening (no fresh tap): browsers only allow a normal web page, so it is the POS sell page
+    btn.classList.remove('counting', 'nudge');
     var r = auto ? { target: 'web', url: sellUrl() } : tapRoute();
     $('fallbackA').href = sellUrl();
-    if (r.store) { $('storeA').href = r.store; $('storeA').textContent = device === 'ios' ? 'App Store' : 'Play Store'; $('storeWrap').style.display = 'inline'; }
-    if (B.state === 'live') track('claim', r.target + (auto ? '_auto' : '_tap'));
-    $('claimLbl').textContent = 'Opening…'; btn.disabled = true;
-    $('auto').innerHTML = 'Taking you to the <b>' + esc(pageName()) + '</b>…';
-
-    if (!LIVE) {
-      setTimeout(function () { btn.disabled = false; $('claimLbl').textContent = 'Preview: would open ' + r.target; $('auto').textContent = r.url.slice(0, 80) + '…'; }, 400);
-      return;
-    }
-    if (auto) {
-      var canNav = inWrapper || !(navigator.userActivation && !navigator.userActivation.isActive);
-      if (inWrapper) {
-        try { window.top.postMessage({ type: 'cw-open', url: r.url }, '*'); } catch (e) {}
-        setTimeout(function () { if (!acked) navTop(r.url); }, 200);
-      } else if (canNav) navTop(r.url);
+    if (device === 'android' || device === 'ios') { $('storeA').href = storeUrl(); $('storeA').textContent = device === 'ios' ? 'App Store' : 'Play Store'; $('storeWrap').style.display = 'inline'; }
+    track('claim', r.target + (auto ? '_auto' : '_tap'));
+    btn.disabled = true; $('claimLbl').textContent = 'Opening…';
+    $('auto').innerHTML = auto ? 'Taking you to the <b>' + esc(pageName()) + '</b>…' : 'Opening IDEdge…';
+    setTimeout(function () {
+      location.href = r.url;
+      if (r.backup && r.wait) setTimeout(function () { if (!leaving && !document.hidden) location.href = r.backup; }, r.wait);
       setTimeout(function () {
         if (leaving || document.hidden) return;
-        track('blocked', inWrapper ? 'wrapper' : 'direct');
-        btn.disabled = false; btn.classList.add('nudge');
-        $('claimLbl').textContent = 'Tap to start selling';
-        $('auto').innerHTML = 'Tap the button to open the <b>' + esc(pageName()) + '</b>';
-      }, canNav ? 3500 : 150);
-      return;
-    }
-    navTop(r.url);
-    if (r.fallback) setTimeout(function () { if (!document.hidden) navTop(r.fallback); }, cfg.appTimeout);
-    setTimeout(function () {
-      if (leaving || document.hidden) return;
-      btn.disabled = false; btn.classList.remove('nudge'); $('claimLbl').textContent = 'Start selling now';
-      $('fallback').style.display = 'block';
-    }, 2800);
+        btn.disabled = false; $('claimLbl').textContent = appLabel();
+        $('auto').textContent = ''; $('fallback').style.display = 'block';
+      }, 3000);
+    }, 120);
   }
   $('claim').onclick = function () { go(false); };
 
@@ -630,8 +614,7 @@
     var c = $('confetti'), x = c.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
     c.width = innerWidth * dpr; c.height = innerHeight * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0);
     var wr = $('wrap').getBoundingClientRect(), ox = wr.left + wr.width / 2, oy = wr.top + wr.height * 0.45;
-    var cols = ['#FF2D3C', '#FFFFFF', '#FF8F98', '#5B57C9', '#FFD5D9', '#13122B'];
-    var P = [];
+    var cols = ['#FF2D3C', '#FFFFFF', '#FF8F98', '#5B57C9', '#FFD5D9', '#13122B'], P = [];
     for (var k = 0; k < 170; k++) {
       var a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.25, sp = 7 + Math.random() * 10;
       P.push({ x: ox, y: oy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.35,
@@ -651,30 +634,54 @@
   }
 
   /* ── states ── */
-  function message(ico, title, text) {
+  function dateTxt(t) { return new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }); }
+  function message(ico, title, text, btnLabel, onBtn) {
     document.body.classList.add('state-msg');
     $('msgIco').textContent = ico; $('msgTitle').textContent = title; $('msgText').textContent = text;
-    $('msgBtn').onclick = function () { navTop(sellUrl()); };
+    $('msgBtn').querySelector('span').textContent = btnLabel || 'Open IDEdge';
+    $('msgBtn').onclick = onBtn || function () { location.href = sellUrl(); };
   }
-  fillSheet();
-  var endTxt = function (t) { return new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }); };
-  if (B.state === 'live' && C) {
-    $('hub').onclick = $('spinBtn').onclick = function () {
-      if (revealed && !spinning) { if (!sheetOpen) { $('scrim').classList.add('on'); $('sheet').classList.add('on'); sheetOpen = true; } go(false); return; }
-      spin();
-    };
-    if (lsGet(LS) === '1') showReturning();
-    track('open').then(function (r) { if (r && r.spun) showReturning(); });
-  } else if (B.state === 'ended') {
-    message('🏁', 'This contest has ended', (C && C.name ? C.name : 'This reward') + ' closed' + (C && C.end ? ' on ' + endTxt(C.end) : '') + '. Thank you for taking part. Keep selling on IDEdge, new rewards are on the way!');
-    track('ended_view');
-  } else if (B.state === 'not_started') {
-    message('⏳', 'Starting soon', 'Your reward unlocks' + (cfg.start ? ' on ' + endTxt(cfg.start) : ' shortly') + '. Please open this link again then.');
-  } else if (B.state === 'not_eligible') {
-    message('🎁', 'No reward on this account right now', 'This offer is for selected partners. Keep selling on IDEdge, new partner rewards are announced regularly.');
-  } else {
-    message('🔗', 'This link doesn\'t look right', 'Please open the link exactly as we sent it to you, or contact your RM for a fresh one.');
+  $('hub').onclick = $('spinBtn').onclick = function () {
+    if (revealed && !spinning) { if (!sheetOpen) { $('scrim').classList.add('on'); $('sheet').classList.add('on'); sheetOpen = true; } go(false); return; }
+    spin();
+  };
+
+  function apply(d) {
+    if (!d || d.error) {
+      if (tries < 2) { tries++; return boot(); }
+      return message('📶', 'Could not load your reward', 'Please check your internet connection and try again.', 'Try again', function () { location.reload(); });
+    }
+    B.state = d.state; B.preview = !!d.preview; B.spun = !!d.spun; B.token = d.token || B.token;
+    cfg = B.cfg = Object.assign({}, cfg, d.cfg || {});
+    C = d.contest;
+    theme(); copy(); buildSlices(); draw(); fillSheet();
+    if (B.preview) $('testBadge').style.display = 'block';
+    if (B.state === 'live' && C) {
+      $('spinBtn').disabled = false;
+      $('spinLbl').textContent = returning ? 'Spin to see my reward' : 'Spin the wheel';
+      track('open');
+      if (B.spun || lsGet(LSKEY()) === '1') showReturning();
+      if (wantSpin) { wantSpin = false; spin(); }
+    } else if (B.state === 'ended') {
+      message('🏁', 'This contest has ended', (C && C.name ? C.name : 'This reward') + ' closed' + (C && C.end ? ' on ' + dateTxt(C.end) : '') + '. Thank you for taking part. Keep selling on IDEdge, new rewards are on the way!');
+      track('ended_view');
+    } else if (B.state === 'not_started') {
+      message('⏳', 'Starting soon', 'Your reward unlocks' + (cfg.start ? ' on ' + dateTxt(cfg.start) : ' shortly') + '. Please open this link again then.');
+    } else if (B.state === 'not_eligible') {
+      message('🎁', 'No reward on this account right now', 'This offer is for selected partners. Keep selling on IDEdge, new partner rewards are announced regularly.');
+    } else {
+      message('🔗', 'This link doesn\'t look right', 'Please open the link exactly as we sent it to you, or contact your RM for a fresh one.');
+    }
   }
+  var tries = 0;
+  function boot() {
+    if (!B.token) return apply({ state: 'invalid', cfg: {} });
+    var params = 'api=boot&d=' + encodeURIComponent(B.token) + '&ch=' + encodeURIComponent(B.ch) +
+      (q.get('preview') ? '&preview=' + encodeURIComponent(q.get('preview')) : '') + (q.get('src') ? '&src=' + encodeURIComponent(q.get('src')) : '');
+    jsonp(params, apply);
+  }
+  $('spinBtn').disabled = false;
+  boot();
 })();
 </script>
 </body>
